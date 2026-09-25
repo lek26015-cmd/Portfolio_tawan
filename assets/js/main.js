@@ -240,10 +240,15 @@
     const v = el("video", { playsinline: true, loop: true, preload: i === 0 ? "auto" : "metadata", poster: p.poster });
     v.dataset.src = p.src;
     const bar = el("i");
+    const time = el("span", { class: "slide-time", text: "0:00 / 0:00" });
+    const seek = el("div", {
+      class: "slide-progress", role: "slider", tabindex: "0",
+      "aria-label": "เลื่อนเวลาวิดีโอ (← → ข้ามทีละ 5 วินาที)", "aria-valuemin": "0", "aria-valuenow": "0",
+    }, el("div", { class: "seek-track" }, [bar, el("b", { class: "seek-thumb" })]));
     const slide = el("section", { class: "slide", "data-index": i }, [
       el("div", { class: "slide-media", "data-aspect": p.aspect }, [
-        v,
-        el("div", { class: "slide-progress" }, bar),
+        // The frame hugs the video, so the seek bar always sits on the video's bottom edge.
+        el("div", { class: "frame" }, [v, el("div", { class: "slide-controls" }, [seek, time])]),
         el("div", { class: "slide-paused", text: "❚❚" }),
         isLandscape(p) && el("button", {
           class: "slide-fs", "aria-label": "ดูเต็มจอ (F)",
@@ -273,6 +278,9 @@
     v.addEventListener("click", () => { if (!v.controls) togglePlay(slide, v); });
     slide._video = v;
     slide._bar = bar;
+    slide._time = time;
+    slide._seek = seek;
+    bindSeek(slide);
     return slide;
   }
 
@@ -325,14 +333,70 @@
     trackProgress(slide);
   }
 
+  const fmt = (t) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
+
+  function paintProgress(slide) {
+    const v = slide._video;
+    if (!v.duration) return;
+    const pct = (v.currentTime / v.duration) * 100;
+    slide._bar.style.width = `${pct}%`;
+    slide._seek.style.setProperty("--pct", `${pct}%`);
+    slide._seek.setAttribute("aria-valuemax", String(Math.round(v.duration)));
+    slide._seek.setAttribute("aria-valuenow", String(Math.round(v.currentTime)));
+    slide._time.textContent = `${fmt(v.currentTime)} / ${fmt(v.duration)}`;
+  }
+
   function trackProgress(slide) {
     cancelAnimationFrame(rafId);
-    const tick = () => {
-      const v = slide._video;
-      if (v.duration) slide._bar.style.width = `${(v.currentTime / v.duration) * 100}%`;
-      rafId = requestAnimationFrame(tick);
-    };
+    const tick = () => { paintProgress(slide); rafId = requestAnimationFrame(tick); };
     tick();
+  }
+
+  // Click or drag anywhere on the bar to seek (mouse and touch). Pauses while dragging, resumes after.
+  function bindSeek(slide) {
+    const bar = slide._seek;
+    const v = slide._video;
+    let dragging = false, wasPlaying = false;
+    const seekTo = (clientX) => {
+      if (!v.duration) return;
+      const r = bar.getBoundingClientRect();
+      v.currentTime = Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * v.duration;
+      paintProgress(slide);
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      loadSrc(v);
+      dragging = true;
+      wasPlaying = !v.paused;
+      v.pause();
+      try { bar.setPointerCapture(e.pointerId); } catch {} // keep getting moves if the finger leaves the bar
+      bar.classList.add("dragging");
+      seekTo(e.clientX);
+    });
+    bar.addEventListener("pointermove", (e) => { if (dragging) seekTo(e.clientX); });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      bar.classList.remove("dragging");
+      if (wasPlaying) v.play().catch(() => {});
+    };
+    bar.addEventListener("pointerup", end);
+    bar.addEventListener("pointercancel", end);
+    bar.addEventListener("click", (e) => e.stopPropagation());
+    bar.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      e.stopPropagation();
+      skip(slide, e.key === "ArrowRight" ? 5 : -5);
+    });
+  }
+
+  function skip(slide, secs) {
+    const v = slide._video;
+    if (!v.duration) return;
+    v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + secs));
+    paintProgress(slide);
   }
 
   function togglePlay(slide, v) {
@@ -417,6 +481,8 @@
     switch (e.key) {
       case "Escape": fallbackSlide ? exitFallback() : closeViewer(); break;
       case "ArrowDown": case "j": e.preventDefault(); go(1); break;
+      case "ArrowRight": case "l": e.preventDefault(); if (slide) skip(slide, 5); break;
+      case "ArrowLeft": case "h": e.preventDefault(); if (slide) skip(slide, -5); break;
       case "ArrowUp": case "k": e.preventDefault(); go(-1); break;
       case "m": case "M": toggleMute(); break;
       case "f": case "F":
