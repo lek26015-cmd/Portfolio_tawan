@@ -2,10 +2,8 @@
   "name": "portfolio-tawan",
   "private": true,
   "version": "1.0.0",
-  "description": "Visual video portfolio (static site)",
+  "description": "Visual video portfolio (static site). npm run dev = local preview + admin.",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "static": "python3 -m http.server 5173"
+    "dev": "node server.js"
   }
 }
