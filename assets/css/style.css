@@ -558,3 +558,25 @@ video { display: block; }
 .viewer.idle .slide-fs,
 .viewer.idle .viewer-ui > *,
 .viewer.idle .viewer-nav > * { opacity: 0; pointer-events: none; }
+
+/* ---------- loading spinner ---------- */
+.spinner {
+  position: absolute; left: 50%; top: 50%; z-index: 4;
+  width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  border: 3px solid #ffffff2e; border-top-color: var(--accent);
+  box-shadow: 0 0 0 6px #0000001f;
+  opacity: 0; transform: scale(.8);
+  transition: opacity .2s, transform .2s;
+  pointer-events: none;
+  animation: spin .8s linear infinite;
+}
+.loading > .spinner, .slide.loading .spinner { opacity: 1; transform: scale(1); }
+.card .spinner, .phone .spinner { width: 32px; height: 32px; margin: -16px 0 0 -16px; border-width: 3px; }
+.slide.loading .slide-paused { opacity: 0; }
+@keyframes spin { to { rotate: 360deg; } }
+/* Reduced motion: no spinning — a gentle pulse still says "loading". */
+@media (prefers-reduced-motion: reduce) {
+  .loading > .spinner, .slide.loading .spinner { animation: pulse 1.4s ease-in-out infinite !important; border-top-color: #ffffff2e; }
+  @keyframes pulse { 50% { opacity: .35; } }
+}

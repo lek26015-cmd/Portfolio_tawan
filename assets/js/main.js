@@ -47,6 +47,20 @@
       else target.pause();
     });
   }, { threshold: 0.1 });
+  // Spinner while a video is waiting for data. `host` gets .loading; a short delay avoids a flash on fast loads.
+  function watchLoading(v, host) {
+    let t = 0;
+    const show = () => { clearTimeout(t); t = setTimeout(() => host.classList.add("loading"), 250); };
+    const hide = () => { clearTimeout(t); host.classList.remove("loading"); };
+    const maybeShow = () => { if (v.readyState < 3 && !v.paused) show(); };
+    v.addEventListener("play", maybeShow);          // play() asked for, but not enough data yet
+    v.addEventListener("waiting", show);            // ran out of buffer mid-play
+    v.addEventListener("seeking", () => { if (v.readyState < 3) show(); });
+    ["playing", "pause", "seeked", "canplay", "error", "emptied"].forEach((evt) =>
+      v.addEventListener(evt, () => { if (evt !== "canplay" || v.paused || v.readyState >= 3) hide(); }));
+    return el("span", { class: "spinner", "aria-hidden": "true" });
+  }
+
   function loadSrc(v) {
     if (v.dataset.src && !v.src) v.src = v.dataset.src;
   }
@@ -100,7 +114,10 @@
   const heroPicks = (featured.length >= 3 ? featured : PROJECTS.filter((p) => p.aspect === "9:16")).slice(0, 3);
   // Put the first pick in the centre (2nd child) so it's the front phone.
   [heroPicks[1], heroPicks[0], heroPicks[2]].filter(Boolean).forEach((p) => {
-    $("#heroStack").append(el("div", { class: "phone" }, mutedVideo(p, { autoplay: true })));
+    const v = mutedVideo(p, { autoplay: true });
+    const phone = el("div", { class: "phone" }, v);
+    phone.append(watchLoading(v, phone));
+    $("#heroStack").append(phone);
   });
 
   const stripItems = (featured.length ? featured : PROJECTS).slice(0, 8);
@@ -200,6 +217,7 @@
         p.poster && el("img", { src: p.poster, alt: "", loading: "lazy" }),
         p.category && el("span", { class: "card-tag", text: p.category }),
         el("span", { class: "card-play", text: "▶" }),
+        el("span", { class: "spinner-slot" }),
         el("span", { class: "card-meta" }, [
           el("span", { class: "card-title", text: p.title }),
           el("span", { class: "card-sub", text: [p.client, p.year].filter(Boolean).join(" · ") }),
@@ -217,6 +235,7 @@
       } else {
         inViewObserver.observe(card);
       }
+      card.querySelector(".spinner-slot").replaceWith(watchLoading(video, card));
       grid.append(card);
     });
   }
@@ -249,6 +268,7 @@
       el("div", { class: "slide-media", "data-aspect": p.aspect }, [
         // The frame hugs the video, so the seek bar always sits on the video's bottom edge.
         el("div", { class: "frame" }, [v, el("div", { class: "slide-controls" }, [seek, time])]),
+        el("span", { class: "spinner-slot" }),
         el("div", { class: "slide-paused", text: "❚❚" }),
         isLandscape(p) && el("button", {
           class: "slide-fs", "aria-label": "ดูเต็มจอ (F)",
@@ -282,6 +302,7 @@
       if (v._tapWoke) { v._tapWoke = false; return; }
       togglePlay(slide, v);
     });
+    slide.querySelector(".spinner-slot").replaceWith(watchLoading(v, slide));
     slide._video = v;
     slide._bar = bar;
     slide._time = time;
