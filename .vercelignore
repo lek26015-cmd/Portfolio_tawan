@@ -5,3 +5,6 @@ server.js
 videos/_incoming/
 .claude/
 README.md
+lib/
+.media/
+.env*

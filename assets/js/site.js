@@ -2,7 +2,7 @@
 window.SITE = {
   "name": "TAWAN UYE-LAR",
   "role": "Video Editor",
-  "photo": "",
+  "photo": "assets/img/profile.jpg",
   "tagline": "วิดีโอแนวตั้งที่หยุดนิ้วโป้งได้ภายใน 1 วินาที",
   "intro": "ผมทำวิชวลวิดีโอสำหรับ Reels, TikTok และ Shorts — ตั้งแต่ motion graphic, product visual ไปจนถึง music visualizer เน้นจังหวะ สี และช็อตที่คนอยากดูซ้ำ",
   "location": "Khon Kaen, Thailand",

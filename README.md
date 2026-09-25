@@ -68,6 +68,16 @@ ffmpeg -ss 1 -i videos/my-work.mp4 -frames:v 1 -q:v 4 videos/my-work.jpg
 - แยกกลุ่ม **แนวตั้ง** (9:16, 4:5, 1:1) และ **แนวนอน** (16:9) อัตโนมัติ พร้อมปุ่มสลับ ทั้งหมด / แนวตั้ง / แนวนอน
 - งานแนวนอนมีปุ่ม "เต็มจอ" (หรือกด F) — บนมือถือจะหมุนจอเป็นแนวนอนได้
 
+## เก็บวิดีโอบน Cloudflare R2
+
+ถ้าตั้งค่าแล้ว หน้า admin จะอัปวิดีโอขึ้น R2 ให้อัตโนมัติ (สำเนาในเครื่องเก็บไว้ที่ `.media/` ซึ่งไม่ขึ้น GitHub)
+
+1. สร้าง bucket ใน Cloudflare → R2 (เช่น `portfolio-videos`) แล้วเปิด **Public access** (r2.dev หรือผูกโดเมนของคุณ)
+2. R2 → **Manage API tokens** → สร้าง token แบบ *Object Read & Write* เฉพาะ bucket นี้
+3. คัดลอก `.env.local.example` เป็น `.env.local` แล้วใส่ค่า (Account ID, Access Key ID, Secret, ชื่อ bucket, Public URL)
+4. รัน `npm run dev` ใหม่ → หน้า admin จะขึ้น "Cloudflare R2 ✓" และปุ่ม **ย้ายงานเดิมขึ้น R2**
+5. หลังย้ายเสร็จ commit + push → เว็บบน Vercel จะดึงวิดีโอจาก R2
+
 ## Deploy
 
 เว็บจริงเป็นไฟล์ static — ขึ้น Vercel, Netlify, Cloudflare Pages หรือ GitHub Pages ได้เลย

@@ -14,6 +14,10 @@ const ROOT = __dirname;
 const PORT = Number(process.env.PORT) || 5173;
 const VIDEOS = path.join(ROOT, "videos");
 const INCOMING = path.join(VIDEOS, "_incoming");
+const r2 = require("./lib/r2");
+// With R2 on, your local copies live here (git-ignored) and the site points at R2 URLs.
+const CACHE = path.join(ROOT, ".media");
+const CACHE_VIDEOS = path.join(CACHE, "videos");
 const PROJECTS_FILE = path.join(ROOT, "assets/js/projects.js");
 const SITE_FILE = path.join(ROOT, "assets/js/site.js");
 const IMG_DIR = path.join(ROOT, "assets/img");
@@ -66,7 +70,8 @@ function slugify(name) {
 
 function uniqueBase(slug) {
   let base = slug;
-  for (let n = 2; fs.existsSync(path.join(VIDEOS, base + ".mp4")); n++) base = `${slug}-${n}`;
+  const taken = (b) => fs.existsSync(path.join(VIDEOS, b + ".mp4")) || fs.existsSync(path.join(CACHE_VIDEOS, b + ".mp4"));
+  for (let n = 2; taken(base); n++) base = `${slug}-${n}`;
   return base;
 }
 
@@ -182,8 +187,10 @@ async function processUpload(job, tmpFile, originalName, compress, fit) {
     const info = await probe(tmpFile);
     if (!info.hasVideo) throw new Error("ไฟล์นี้ไม่ใช่วิดีโอ หรือ ffmpeg อ่านไม่ได้");
     const base = uniqueBase(slugify(path.parse(originalName).name));
-    const outVideo = path.join(VIDEOS, base + ".mp4");
-    const outPoster = path.join(VIDEOS, base + ".jpg");
+    const outDir = r2.configured() ? CACHE_VIDEOS : VIDEOS;
+    await fsp.mkdir(outDir, { recursive: true });
+    const outVideo = path.join(outDir, base + ".mp4");
+    const outPoster = path.join(outDir, base + ".jpg");
     // Pick the output frame by shape: close to square (≈4:5 … 5:4 is too far) → 1:1.
     const ratio = info.width / info.height;
     const shape = ratio > 1.2 ? "landscape" : ratio >= 0.9 ? "square" : "vertical";
@@ -229,11 +236,18 @@ async function processUpload(job, tmpFile, originalName, compress, fit) {
     ]).catch(() => {});
 
     const stat = await fsp.stat(outVideo);
+    let src = `videos/${base}.mp4`;
+    let poster = fs.existsSync(outPoster) ? `videos/${base}.jpg` : undefined;
+    if (r2.configured()) {
+      job.stage = "uploading";
+      src = await r2.putFile(src, outVideo);
+      if (poster) poster = await r2.putFile(poster, outPoster);
+    }
     job.status = "done";
     job.progress = 1;
     job.result = {
-      src: `videos/${base}.mp4`,
-      poster: fs.existsSync(outPoster) ? `videos/${base}.jpg` : undefined,
+      src,
+      poster,
       aspect: aspectOf(outW, outH),
       width: outW, height: outH,
       source: { width: info.width, height: info.height },
@@ -252,12 +266,82 @@ async function processUpload(job, tmpFile, originalName, compress, fit) {
   }
 }
 
+/* ---------- R2 helpers ---------- */
+
+// Where the actual file for a project's src lives on this machine (if anywhere).
+function localPathFor(src) {
+  const key = r2.isRemote(src) ? r2.keyFromUrl(src) : src;
+  if (!key) return null;
+  const inCache = path.resolve(CACHE, key);
+  const candidates = [inCache.startsWith(CACHE + path.sep) ? inCache : null, safeJoin(VIDEOS, key)];
+  return candidates.find((p) => p && fs.existsSync(p)) || null;
+}
+
+async function migrateToR2(job) {
+  try {
+    const pending = (await readProjects()).filter((p) => !r2.isRemote(p.src) || (p.poster && !r2.isRemote(p.poster)));
+    job.total = pending.length;
+    for (const p of pending) {
+      const moves = {};
+      for (const field of ["src", "poster"]) {
+        const rel = p[field];
+        if (!rel || r2.isRemote(rel)) continue;
+        const file = safeJoin(VIDEOS, rel);
+        if (!file || !fs.existsSync(file)) { job.errors.push(`${p.title}: ไม่พบไฟล์ ${rel}`); continue; }
+        job.current = `${p.title} (${field === "src" ? "วิดีโอ" : "ภาพปก"})`;
+        moves[rel] = { url: await r2.putFile(rel, file), file };
+      }
+      // Re-read before each write so edits made meanwhile aren't lost.
+      const list = await readProjects();
+      for (const x of list) {
+        if (moves[x.src]) x.src = moves[x.src].url;
+        if (x.poster && moves[x.poster]) x.poster = moves[x.poster].url;
+      }
+      await writeProjects(list);
+      // Keep your local copy, just out of the deployed folder.
+      await fsp.mkdir(CACHE_VIDEOS, { recursive: true });
+      for (const { file } of Object.values(moves)) {
+        await fsp.rename(file, path.join(CACHE_VIDEOS, path.basename(file))).catch(() => {});
+      }
+      job.done++;
+      job.progress = job.done / job.total;
+    }
+    job.status = "done";
+    job.progress = 1;
+  } catch (e) {
+    job.status = "error";
+    job.error = e.message;
+  }
+}
+
 /* ---------- API ---------- */
 
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
 
-  if (route === "GET /api/status") return send(res, 200, { ffmpeg: HAS_FFMPEG });
+  if (route === "GET /api/status") {
+    const local = (await readProjects()).filter((p) => !r2.isRemote(p.src)).length;
+    return send(res, 200, {
+      ffmpeg: HAS_FFMPEG,
+      r2: { configured: r2.configured(), bucket: r2.cfg.bucket, publicUrl: r2.cfg.publicUrl, localProjects: local },
+    });
+  }
+
+  if (route === "GET /api/r2/check") {
+    if (!r2.configured()) return send(res, 200, { ok: false, error: "ยังไม่ได้ตั้งค่า .env.local" });
+    try { await r2.check(); return send(res, 200, { ok: true }); }
+    catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+  }
+
+  // Move every project still stored in videos/ up to R2 and point it at the R2 URL.
+  if (route === "POST /api/r2/migrate") {
+    if (!r2.configured()) return send(res, 400, { error: "ยังไม่ได้ตั้งค่า R2" });
+    const id = crypto.randomUUID();
+    const job = { id, status: "processing", progress: 0, done: 0, total: 0, errors: [] };
+    jobs.set(id, job);
+    migrateToR2(job);
+    return send(res, 202, { jobId: id });
+  }
 
   if (route === "GET /api/projects") return send(res, 200, await readProjects());
 
@@ -336,15 +420,27 @@ async function api(req, res, url) {
     return job ? send(res, 200, job) : send(res, 404, { error: "Job not found" });
   }
 
-  // Replace a clip's poster with a JPEG captured in the browser. ?for=videos/x.mp4
+  // New poster from a frame of the clip. ?for=<src>&t=<seconds>&old=<current poster>
+  // Grabbed here with ffmpeg (not a browser canvas) so it also works for clips on R2.
   if (route === "PUT /api/poster") {
-    const video = safeJoin(VIDEOS, url.searchParams.get("for"));
-    if (!video) return send(res, 400, { error: "Bad path" });
-    const out = video.replace(/\.[^.]+$/, ".jpg");
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    await fsp.writeFile(out, Buffer.concat(chunks));
-    return send(res, 200, { poster: path.relative(ROOT, out).split(path.sep).join("/") });
+    const src = url.searchParams.get("for") || "";
+    const t = Math.max(0, Number(url.searchParams.get("t")) || 0).toFixed(2);
+    const input = localPathFor(src) || (r2.isRemote(src) ? src : null);
+    if (!input) return send(res, 400, { error: "หาไฟล์วิดีโอไม่เจอ" });
+    const base = path.parse(r2.keyFromUrl(src) || src).name;
+    const remote = r2.isRemote(src);
+    // Remote posters are cached for a year, so a new frame gets a new file name.
+    const name = remote ? `${base}-p${Date.now().toString(36)}.jpg` : `${base}.jpg`;
+    const dir = remote ? CACHE_VIDEOS : VIDEOS;
+    await fsp.mkdir(dir, { recursive: true });
+    const out = path.join(dir, name);
+    await run(FFMPEG, ["-hide_banner", "-y", "-ss", t, "-i", input, "-frames:v", "1",
+      "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease", "-q:v", "3", out]);
+    if (!remote) return send(res, 200, { poster: `videos/${name}` });
+    const poster = await r2.putFile(`videos/${name}`, out);
+    const old = r2.keyFromUrl(url.searchParams.get("old"));
+    if (old && old !== `videos/${name}`) r2.deleteObject(old).catch(() => {});
+    return send(res, 200, { poster });
   }
 
   // Delete media files belonging to a removed project.
@@ -352,6 +448,13 @@ async function api(req, res, url) {
     const { files = [] } = await readJson(req);
     const removed = [];
     for (const f of files) {
+      const key = r2.keyFromUrl(f);
+      if (key) {
+        await r2.deleteObject(key).catch(() => {});
+        await fsp.unlink(path.join(CACHE, key)).catch(() => {});
+        removed.push(f);
+        continue;
+      }
       const p = safeJoin(VIDEOS, f);
       if (p && fs.existsSync(p)) { await fsp.unlink(p); removed.push(f); }
     }

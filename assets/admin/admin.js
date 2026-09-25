@@ -256,18 +256,13 @@
 
   $("#grabPoster").addEventListener("click", async () => {
     const p = byKey(editingKey);
-    const v = previewVideo;
-    if (!p || !v.videoWidth) return;
-    const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(v.videoWidth * scale);
-    c.height = Math.round(v.videoHeight * scale);
-    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+    if (!p) return;
     const btn = $("#grabPoster");
     btn.textContent = "กำลังบันทึกภาพปก…";
     try {
-      const { poster } = await api(`/api/poster?for=${encodeURIComponent(p.src)}`, { method: "PUT", body: blob });
+      // The server grabs the frame with ffmpeg — works for local clips and clips on R2 alike.
+      const q = new URLSearchParams({ for: p.src, t: previewVideo.currentTime || 0, old: p.poster || "" });
+      const { poster } = await api(`/api/poster?${q}`, { method: "PUT" });
       p.poster = poster;
       bust[p._key] = Date.now();
       previewVideo.poster = posterUrl(p);
@@ -332,7 +327,7 @@
       let job;
       try { job = await api(`/api/jobs/${jobId}`); } catch (e) { return fail(ui, e.message); }
       if (job.status === "processing" || job.status === "queued") {
-        set(`แปลงไฟล์ ${Math.round(job.progress * 100)}%`, 0.4 + job.progress * 0.6);
+        set(job.stage === "uploading" ? "อัปขึ้น Cloudflare R2…" : `แปลงไฟล์ ${Math.round(job.progress * 100)}%`, 0.4 + job.progress * 0.6);
       } else if (job.status === "error") {
         return fail(ui, job.error);
       } else if (job.status === "done") {
@@ -382,6 +377,60 @@
     if (pendingSave || activeUploads) { e.preventDefault(); e.returnValue = ""; }
   });
 
+  /* ---------- storage (local / Cloudflare R2) ---------- */
+
+  async function renderStorage(r2) {
+    const box = $("#storage");
+    if (!r2?.configured) {
+      box.replaceChildren(
+        el("span", { class: "st-dot" }),
+        el("span", { text: "เก็บวิดีโอ: ในโปรเจกต์ (ขึ้น Vercel พร้อมเว็บ) — ตั้งค่า Cloudflare R2 ได้ใน .env.local" }),
+      );
+      return;
+    }
+    box.replaceChildren(el("span", { class: "st-dot" }), el("span", { text: `เก็บวิดีโอ: Cloudflare R2 · ${r2.bucket} — กำลังตรวจสอบ…` }));
+    const check = await api("/api/r2/check").catch((e) => ({ ok: false, error: e.message }));
+    box.dataset.ok = String(check.ok);
+    const kids = [
+      el("span", { class: "st-dot" }),
+      el("span", { text: check.ok ? `เก็บวิดีโอ: Cloudflare R2 · ${r2.bucket} ✓` : `เชื่อม R2 ไม่ได้: ${check.error}` }),
+    ];
+    if (check.ok && r2.localProjects > 0) {
+      kids.push(el("button", {
+        class: "btn btn-sm btn-primary", type: "button",
+        text: `ย้ายงานเดิม ${r2.localProjects} ชิ้นขึ้น R2`,
+        onclick: (e) => migrate(e.currentTarget),
+      }));
+    }
+    box.replaceChildren(...kids);
+  }
+
+  async function migrate(btn) {
+    btn.disabled = true;
+    activeUploads++; // warn before closing the tab mid-move
+    $("#app").classList.add("busy");
+    try {
+      const { jobId } = await api("/api/r2/migrate", { method: "POST" });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 800));
+        const job = await api(`/api/jobs/${jobId}`);
+        btn.textContent = `กำลังย้าย ${job.done}/${job.total}${job.current ? ` — ${job.current}` : ""}`;
+        if (job.status === "error") throw new Error(job.error);
+        if (job.status === "done") {
+          if (job.errors.length) alert(`ย้ายเสร็จ แต่มีปัญหา:\n${job.errors.join("\n")}`);
+          break;
+        }
+      }
+      activeUploads--;
+      location.reload(); // pick up the new R2 URLs before anything autosaves the old ones
+    } catch (e) {
+      activeUploads--;
+      $("#app").classList.remove("busy");
+      btn.disabled = false;
+      btn.textContent = `ย้ายไม่สำเร็จ: ${e.message} — ลองอีกครั้ง`;
+    }
+  }
+
   /* ---------- tabs ---------- */
 
   let online = false;
@@ -403,6 +452,7 @@
     try {
       const status = await api("/api/status");
       $("#noFfmpeg").hidden = status.ffmpeg;
+      renderStorage(status.r2);
       if (!status.ffmpeg) $("#options").hidden = true;
       projects = (await api("/api/projects")).map((p) => ({ ...p, _key: keyOf() }));
       online = true;

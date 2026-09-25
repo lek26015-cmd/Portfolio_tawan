@@ -7,3 +7,8 @@ videos/_incoming/
 
 # demo clips no longer used by projects.js
 videos/demo-*
+
+# Cloudflare R2: credentials and local copies of uploaded media
+.env.local
+.env
+.media/

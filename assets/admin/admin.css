@@ -214,3 +214,14 @@ dialog p { margin: 0; color: var(--muted); }
   .rep-row { grid-template-columns: 1fr; }
   .rep-actions { flex-direction: row; justify-content: flex-end; }
 }
+
+/* ---------- storage status ---------- */
+.storage { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.storage:empty { display: none; }
+.st-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.storage[data-ok="true"] .st-dot { background: var(--accent); }
+.storage[data-ok="false"] { color: #ffc53d; }
+.storage[data-ok="false"] .st-dot { background: #ffc53d; }
+.btn-primary { background: var(--accent); color: #0b0b0c; }
+.busy { pointer-events: none; opacity: .5; }
+.busy .storage { pointer-events: auto; opacity: 1; }
