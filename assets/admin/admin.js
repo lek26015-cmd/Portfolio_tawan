@@ -327,7 +327,7 @@
       let job;
       try { job = await api(`/api/jobs/${jobId}`); } catch (e) { return fail(ui, e.message); }
       if (job.status === "processing" || job.status === "queued") {
-        set(job.stage === "uploading" ? "อัปขึ้น Cloudflare R2…" : `แปลงไฟล์ ${Math.round(job.progress * 100)}%`, 0.4 + job.progress * 0.6);
+        set(job.stage === "uploading" ? "กำลังอัปขึ้นที่เก็บวิดีโอ…" : `แปลงไฟล์ ${Math.round(job.progress * 100)}%`, 0.4 + job.progress * 0.6);
       } else if (job.status === "error") {
         return fail(ui, job.error);
       } else if (job.status === "done") {
@@ -377,28 +377,29 @@
     if (pendingSave || activeUploads) { e.preventDefault(); e.returnValue = ""; }
   });
 
-  /* ---------- storage (local / Cloudflare R2) ---------- */
+  /* ---------- storage (local / Cloudinary / R2) ---------- */
 
-  async function renderStorage(r2) {
+  async function renderStorage(st) {
     const box = $("#storage");
-    if (!r2?.configured) {
+    if (!st?.configured) {
       box.replaceChildren(
         el("span", { class: "st-dot" }),
-        el("span", { text: "เก็บวิดีโอ: ในโปรเจกต์ (ขึ้น Vercel พร้อมเว็บ) — ตั้งค่า Cloudflare R2 ได้ใน .env.local" }),
+        el("span", { text: "เก็บวิดีโอ: ในโปรเจกต์ (ขึ้น Vercel พร้อมเว็บ) — ตั้งค่า Cloudinary ได้ใน .env.local" }),
       );
       return;
     }
-    box.replaceChildren(el("span", { class: "st-dot" }), el("span", { text: `เก็บวิดีโอ: Cloudflare R2 · ${r2.bucket} — กำลังตรวจสอบ…` }));
-    const check = await api("/api/r2/check").catch((e) => ({ ok: false, error: e.message }));
+    const where = `${st.name} · ${st.label}`;
+    box.replaceChildren(el("span", { class: "st-dot" }), el("span", { text: `เก็บวิดีโอ: ${where} — กำลังตรวจสอบ…` }));
+    const check = await api("/api/storage/check").catch((e) => ({ ok: false, error: e.message }));
     box.dataset.ok = String(check.ok);
     const kids = [
       el("span", { class: "st-dot" }),
-      el("span", { text: check.ok ? `เก็บวิดีโอ: Cloudflare R2 · ${r2.bucket} ✓` : `เชื่อม R2 ไม่ได้: ${check.error}` }),
+      el("span", { text: check.ok ? `เก็บวิดีโอ: ${where} ✓` : `เชื่อม ${st.name} ไม่ได้: ${check.error}` }),
     ];
-    if (check.ok && r2.localProjects > 0) {
+    if (check.ok && st.localProjects > 0) {
       kids.push(el("button", {
         class: "btn btn-sm btn-primary", type: "button",
-        text: `ย้ายงานเดิม ${r2.localProjects} ชิ้นขึ้น R2`,
+        text: `ย้ายงานเดิม ${st.localProjects} ชิ้นขึ้น ${st.name}`,
         onclick: (e) => migrate(e.currentTarget),
       }));
     }
@@ -410,7 +411,7 @@
     activeUploads++; // warn before closing the tab mid-move
     $("#app").classList.add("busy");
     try {
-      const { jobId } = await api("/api/r2/migrate", { method: "POST" });
+      const { jobId } = await api("/api/storage/migrate", { method: "POST" });
       for (;;) {
         await new Promise((r) => setTimeout(r, 800));
         const job = await api(`/api/jobs/${jobId}`);
@@ -422,7 +423,7 @@
         }
       }
       activeUploads--;
-      location.reload(); // pick up the new R2 URLs before anything autosaves the old ones
+      location.reload(); // pick up the new cloud URLs before anything autosaves the old ones
     } catch (e) {
       activeUploads--;
       $("#app").classList.remove("busy");
@@ -452,7 +453,7 @@
     try {
       const status = await api("/api/status");
       $("#noFfmpeg").hidden = status.ffmpeg;
-      renderStorage(status.r2);
+      renderStorage(status.storage);
       if (!status.ffmpeg) $("#options").hidden = true;
       projects = (await api("/api/projects")).map((p) => ({ ...p, _key: keyOf() }));
       online = true;

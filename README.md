@@ -68,15 +68,18 @@ ffmpeg -ss 1 -i videos/my-work.mp4 -frames:v 1 -q:v 4 videos/my-work.jpg
 - แยกกลุ่ม **แนวตั้ง** (9:16, 4:5, 1:1) และ **แนวนอน** (16:9) อัตโนมัติ พร้อมปุ่มสลับ ทั้งหมด / แนวตั้ง / แนวนอน
 - งานแนวนอนมีปุ่ม "เต็มจอ" (หรือกด F) — บนมือถือจะหมุนจอเป็นแนวนอนได้
 
-## เก็บวิดีโอบน Cloudflare R2
+## เก็บวิดีโอบน Cloudinary
 
-ถ้าตั้งค่าแล้ว หน้า admin จะอัปวิดีโอขึ้น R2 ให้อัตโนมัติ (สำเนาในเครื่องเก็บไว้ที่ `.media/` ซึ่งไม่ขึ้น GitHub)
+ถ้าตั้งค่าแล้ว หน้า admin จะอัปวิดีโอขึ้น Cloudinary ให้อัตโนมัติ (สำเนาในเครื่องเก็บไว้ที่ `.media/` ซึ่งไม่ขึ้น GitHub)
 
-1. สร้าง bucket ใน Cloudflare → R2 (เช่น `portfolio-videos`) แล้วเปิด **Public access** (r2.dev หรือผูกโดเมนของคุณ)
-2. R2 → **Manage API tokens** → สร้าง token แบบ *Object Read & Write* เฉพาะ bucket นี้
-3. คัดลอก `.env.local.example` เป็น `.env.local` แล้วใส่ค่า (Account ID, Access Key ID, Secret, ชื่อ bucket, Public URL)
-4. รัน `npm run dev` ใหม่ → หน้า admin จะขึ้น "Cloudflare R2 ✓" และปุ่ม **ย้ายงานเดิมขึ้น R2**
-5. หลังย้ายเสร็จ commit + push → เว็บบน Vercel จะดึงวิดีโอจาก R2
+1. สมัครฟรีที่ https://cloudinary.com (ไม่ต้องใช้บัตร)
+2. Console → **Settings → API Keys** → คัดลอก **API environment variable** (`cloudinary://…`)
+3. คัดลอก `.env.local.example` เป็น `.env.local` แล้ววางบรรทัดนั้นแทน `CLOUDINARY_URL=…`
+4. รัน `npm run dev` ใหม่ → หน้า admin จะขึ้น "Cloudinary ✓" และปุ่ม **ย้ายงานเดิมขึ้น Cloudinary**
+5. หลังย้ายเสร็จ commit + push → เว็บบน Vercel จะดึงวิดีโอจาก Cloudinary
+
+ข้อจำกัดแพ็กเกจฟรี: วิดีโอไฟล์ละไม่เกิน 100MB, รวม ~25GB ต่อเดือน (พื้นที่ + การส่งข้อมูล)
+ใช้ Cloudflare R2 แทนได้ — ดูตัวแปร `R2_*` ใน `.env.local.example`
 
 ## Deploy
 
