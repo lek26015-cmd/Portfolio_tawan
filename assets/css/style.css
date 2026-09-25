@@ -549,3 +549,12 @@ video { display: block; }
 
 /* Group names are often Thai — wide uppercase tracking breaks Thai text apart. */
 .skill-group .label { letter-spacing: .02em; text-transform: none; font-size: 14px; color: var(--text); }
+
+/* ---------- viewer: fade the overlay out while a clip plays ---------- */
+.slide-info, .slide-controls, .slide-fs, .viewer-ui > *, .viewer-nav { transition: opacity .45s ease; }
+.viewer.idle { cursor: none; }
+.viewer.idle .slide-info,
+.viewer.idle .slide-controls,
+.viewer.idle .slide-fs,
+.viewer.idle .viewer-ui > *,
+.viewer.idle .viewer-nav > * { opacity: 0; pointer-events: none; }

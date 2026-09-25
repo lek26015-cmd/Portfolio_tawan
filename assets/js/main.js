@@ -275,7 +275,13 @@
         p.link && el("a", { class: "btn btn-ghost", href: p.link, target: "_blank", rel: "noopener", text: "ดูโพสต์ต้นฉบับ ↗" }),
       ]),
     ]);
-    v.addEventListener("click", () => { if (!v.controls) togglePlay(slide, v); });
+    // On touch, the first tap while the overlay is hidden only brings it back — it doesn't pause.
+    v.addEventListener("pointerdown", (e) => { v._tapWoke = e.pointerType !== "mouse" && viewer.classList.contains("idle"); });
+    v.addEventListener("click", () => {
+      if (v.controls) return;
+      if (v._tapWoke) { v._tapWoke = false; return; }
+      togglePlay(slide, v);
+    });
     slide._video = v;
     slide._bar = bar;
     slide._time = time;
@@ -296,10 +302,13 @@
     feed.scrollTop = target.offsetTop;
     [...feed.children].forEach((s) => slideObserver.observe(s));
     setActive(index);
+    wake();
     $("#viewerClose").focus({ preventScroll: true });
   }
 
   function closeViewer() {
+    clearTimeout(idleTimer);
+    viewer.classList.remove("idle");
     exitFallback();
     slideObserver.disconnect();
     cancelAnimationFrame(rafId);
@@ -331,6 +340,7 @@
     });
     history.replaceState(null, "", `#v/${viewerList[i].id}`);
     trackProgress(slide);
+    wake();
   }
 
   const fmt = (t) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00");
@@ -373,8 +383,9 @@
       try { bar.setPointerCapture(e.pointerId); } catch {} // keep getting moves if the finger leaves the bar
       bar.classList.add("dragging");
       seekTo(e.clientX);
+      wake(); // stopPropagation above keeps this from reaching the viewer's own listener
     });
-    bar.addEventListener("pointermove", (e) => { if (dragging) seekTo(e.clientX); });
+    bar.addEventListener("pointermove", (e) => { if (dragging) { seekTo(e.clientX); wake(); } });
     const end = () => {
       if (!dragging) return;
       dragging = false;
@@ -399,9 +410,30 @@
     paintProgress(slide);
   }
 
+  /* ---------- auto-hide overlay while watching ---------- */
+
+  const IDLE_MS = 2500;
+  let idleTimer = 0;
+
+  // Show text / seek bar / buttons, then fade them out again if the clip keeps playing untouched.
+  function wake() {
+    viewer.classList.remove("idle");
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      const slide = feed.children[active];
+      // Stay visible while paused, while scrubbing, or while the seek bar has keyboard focus.
+      const busy = !slide || slide._video.paused || slide._seek.classList.contains("dragging")
+        || document.activeElement?.matches?.(".slide-progress:focus-visible");
+      if (!busy && !viewer.hidden) viewer.classList.add("idle");
+    }, IDLE_MS);
+  }
+  ["pointermove", "pointerdown", "wheel"].forEach((t) => viewer.addEventListener(t, wake, { passive: true }));
+  feed.addEventListener("scroll", wake, { passive: true });
+
   function togglePlay(slide, v) {
     if (v.paused) { v.play().catch(() => {}); slide.classList.remove("paused"); }
     else { v.pause(); slide.classList.add("paused"); }
+    wake();
   }
 
   // Landscape clips: native fullscreen so phones can rotate. If the browser refuses
@@ -477,6 +509,7 @@
 
   document.addEventListener("keydown", (e) => {
     if (viewer.hidden) return;
+    wake();
     const slide = feed.children[active];
     switch (e.key) {
       case "Escape": fallbackSlide ? exitFallback() : closeViewer(); break;
