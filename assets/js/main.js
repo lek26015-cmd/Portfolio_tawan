@@ -47,17 +47,21 @@
       else target.pause();
     });
   }, { threshold: 0.1 });
-  // Spinner while a video is waiting for data. `host` gets .loading; a short delay avoids a flash on fast loads.
+  // Spinner while a video wants to play but doesn't have enough data yet. Every media event
+  // re-checks the real state — individual events (e.g. "seeked") don't mean "ready to play".
   function watchLoading(v, host) {
     let t = 0;
-    const show = () => { clearTimeout(t); t = setTimeout(() => host.classList.add("loading"), 250); };
-    const hide = () => { clearTimeout(t); host.classList.remove("loading"); };
-    const maybeShow = () => { if (v.readyState < 3 && !v.paused) show(); };
-    v.addEventListener("play", maybeShow);          // play() asked for, but not enough data yet
-    v.addEventListener("waiting", show);            // ran out of buffer mid-play
-    v.addEventListener("seeking", () => { if (v.readyState < 3) show(); });
-    ["playing", "pause", "seeked", "canplay", "error", "emptied"].forEach((evt) =>
-      v.addEventListener(evt, () => { if (evt !== "canplay" || v.paused || v.readyState >= 3) hide(); }));
+    const stuck = () => !v.paused && !v.ended && !v.error && v.readyState < 3; // < HAVE_FUTURE_DATA
+    const update = () => {
+      if (stuck()) {
+        if (!t && !host.classList.contains("loading")) t = setTimeout(() => { t = 0; if (stuck()) host.classList.add("loading"); }, 250);
+      } else {
+        clearTimeout(t); t = 0;
+        host.classList.remove("loading");
+      }
+    };
+    ["loadstart", "play", "waiting", "stalled", "seeking", "seeked", "loadeddata", "canplay", "canplaythrough",
+     "playing", "pause", "ended", "error", "emptied", "abort"].forEach((evt) => v.addEventListener(evt, update));
     return el("span", { class: "spinner", "aria-hidden": "true" });
   }
 
@@ -348,6 +352,8 @@
     [...feed.children].forEach((s, idx) => {
       const v = s._video;
       if (Math.abs(idx - i) <= 1) loadSrc(v); // preload neighbours
+      // Buffer ahead for the clip you're most likely to swipe to next; keep the rest light.
+      v.preload = idx === i || idx === i + 1 ? "auto" : "metadata";
       if (idx !== i) { v.pause(); s.classList.remove("paused"); }
     });
     const slide = feed.children[i];
