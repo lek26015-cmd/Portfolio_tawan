@@ -1,30 +1,13 @@
 /* ข้อมูลโปรไฟล์ — แก้ผ่านหน้า admin.html แท็บ "โปรไฟล์" (รัน npm run dev) หรือแก้ไฟล์นี้ตรงๆ ก็ได้ */
 window.SITE = {
-  "name": "TAWAN",
-  "role": "Visual Video Creator",
+  "name": "TAWAN UYE-LAR",
+  "role": "Video Editor",
   "photo": "",
   "tagline": "วิดีโอแนวตั้งที่หยุดนิ้วโป้งได้ภายใน 1 วินาที",
   "intro": "ผมทำวิชวลวิดีโอสำหรับ Reels, TikTok และ Shorts — ตั้งแต่ motion graphic, product visual ไปจนถึง music visualizer เน้นจังหวะ สี และช็อตที่คนอยากดูซ้ำ",
-  "location": "Bangkok, Thailand",
-  "email": "hello@example.com",
-  "socials": [
-    {
-      "label": "Instagram",
-      "url": "https://instagram.com/"
-    },
-    {
-      "label": "TikTok",
-      "url": "https://tiktok.com/"
-    },
-    {
-      "label": "YouTube",
-      "url": "https://youtube.com/"
-    },
-    {
-      "label": "Vimeo",
-      "url": "https://vimeo.com/"
-    }
-  ],
+  "location": "Khon Kaen, Thailand",
+  "email": "Tawan.l@windowslive.com",
+  "socials": [],
   "experience": [
     {
       "period": "2024 — ปัจจุบัน",
