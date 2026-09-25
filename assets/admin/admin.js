@@ -145,8 +145,9 @@
     scheduleSave();
     if (removeFiles) {
       // Only remove files no other project still points at.
-      const inUse = new Set(projects.flatMap((x) => [x.src, x.poster]));
-      const files = [p.src, p.poster].filter((f) => f && f.startsWith("videos/") && !inUse.has(f));
+      const inUse = new Set(projects.flatMap((x) => [x.src, x.poster, x.preview]));
+      // Local files or cloud URLs — the server only deletes ones in our own folder / account.
+      const files = [p.src, p.poster, p.preview].filter((f) => f && (f.startsWith("videos/") || /^https?:\/\//.test(f)) && !inUse.has(f));
       if (files.length) api("/api/delete-media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ files }) }).catch(() => {});
     }
   });

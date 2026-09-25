@@ -123,7 +123,7 @@ async function readProjects() {
   return Array.isArray(sandbox.window.PROJECTS) ? sandbox.window.PROJECTS : [];
 }
 
-const FIELD_ORDER = ["title", "client", "year", "category", "role", "tools", "src", "poster", "aspect", "featured", "link", "description"];
+const FIELD_ORDER = ["title", "client", "year", "category", "role", "tools", "src", "preview", "poster", "aspect", "featured", "link", "description"];
 
 async function writeProjects(list) {
   const clean = list.map((p) => {
@@ -175,6 +175,32 @@ async function writeSite(site) {
   await fsp.rename(SITE_FILE + ".tmp", SITE_FILE);
 }
 
+/* ---------- encoding for the web ---------- */
+
+// Tuned for streaming, not archiving: capped bitrate so playback starts fast on phones,
+// keyframe every 2s for quick seeking, ≤30fps, AAC audio, moov atom up front.
+const WEB_ENCODE = [
+  "-c:v", "libx264", "-preset", "medium", "-profile:v", "high",
+  "-crf", "26", "-maxrate", "2800k", "-bufsize", "5600k",
+  "-fpsmax", "30", "-g", "60",
+  "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+  "-movflags", "+faststart",
+];
+const WEB_MAX_KBPS = 3300; // anything above this gets re-encoded by "optimize"
+
+// 6-second silent 540p loop for cards / hero / strip — the full clip only loads in the viewer.
+function makePreview(input, output, shape) {
+  const scale = shape === "landscape" ? "scale=-2:540" : shape === "square" ? "scale=540:540" : "scale=540:-2";
+  return run(FFMPEG, [
+    "-hide_banner", "-y", "-ss", "0", "-t", "6", "-i", input,
+    "-vf", `${scale},setsar=1,format=yuv420p`, "-an",
+    "-c:v", "libx264", "-preset", "medium", "-crf", "30", "-maxrate", "900k", "-bufsize", "1800k",
+    "-fpsmax", "30", "-g", "60", "-movflags", "+faststart", output,
+  ]);
+}
+
+const shapeOf = (w, h) => { const r = w / h; return r > 1.2 ? "landscape" : r >= 0.9 ? "square" : "vertical"; };
+
 /* ---------- upload jobs ---------- */
 
 const jobs = new Map();
@@ -207,9 +233,8 @@ async function processUpload(job, tmpFile, originalName, compress, fit) {
       const args = [
         "-hide_banner", "-y", "-i", tmpFile,
         "-vf", `${frame},setsar=1,format=yuv420p`,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart", "-progress", "pipe:2", "-nostats",
+        ...WEB_ENCODE,
+        "-progress", "pipe:2", "-nostats",
         outVideo,
       ];
       await run(FFMPEG, args, (chunk) => {
@@ -238,15 +263,19 @@ async function processUpload(job, tmpFile, originalName, compress, fit) {
     const stat = await fsp.stat(outVideo);
     let src = `videos/${base}.mp4`;
     let poster = fs.existsSync(outPoster) ? `videos/${base}.jpg` : undefined;
+    const outPreview = path.join(outDir, base + "-preview.mp4");
+    let preview = (await makePreview(outVideo, outPreview, shape).then(() => true, () => false)) ? `videos/${base}-preview.mp4` : undefined;
     if (store.configured()) {
       job.stage = "uploading";
       src = await store.putFile(src, outVideo);
       if (poster) poster = await store.putFile(poster, outPoster);
+      if (preview) preview = await store.putFile(preview, outPreview);
     }
     job.status = "done";
     job.progress = 1;
     job.result = {
       src,
+      preview,
       poster,
       aspect: aspectOf(outW, outH),
       width: outW, height: outH,
@@ -314,6 +343,71 @@ async function migrateToCloud(job) {
   }
 }
 
+async function optimizeAll(job) {
+  try {
+    const todo = await readProjects();
+    job.total = todo.length;
+    const originals = path.join(CACHE, "originals");
+    await fsp.mkdir(originals, { recursive: true });
+
+    for (const p of todo) {
+      job.current = p.title;
+      const file = localPathFor(p.src);
+      if (!file) { job.errors.push(`${p.title}: ไม่พบไฟล์ในเครื่อง`); job.done++; continue; }
+      const info = await probe(file);
+      const shape = shapeOf(info.width, info.height);
+      const kbps = info.duration ? (fs.statSync(file).size * 8) / info.duration / 1000 : 0;
+      const dir = path.dirname(file);
+      const base = path.parse(file).name;
+      const update = {};
+
+      // 1) Heavy file → web encode (same size/frame, lower bitrate). Keep the old one as a backup.
+      if (kbps > WEB_MAX_KBPS) {
+        job.stage = `ย่อไฟล์ (${Math.round(kbps)} kb/s)`;
+        const tmp = path.join(dir, `${base}.web-tmp.mp4`);
+        await run(FFMPEG, ["-hide_banner", "-y", "-i", file, "-vf", "setsar=1,format=yuv420p", ...WEB_ENCODE, tmp]);
+        const before = fs.statSync(file).size, after = fs.statSync(tmp).size;
+        if (after < before) {
+          await fsp.copyFile(file, path.join(originals, path.basename(file)));
+          await fsp.rename(tmp, file);
+          job.saved += before - after;
+          update.src = true;
+        } else {
+          await fsp.unlink(tmp);
+        }
+      }
+
+      // 2) Light preview for cards / hero.
+      job.stage = "ทำคลิปพรีวิว";
+      const previewFile = path.join(dir, `${base}-preview.mp4`);
+      await makePreview(file, previewFile, shape);
+      update.preview = true;
+
+      // 3) Publish (cloud → new version URL; local → path in videos/).
+      job.stage = "อัปโหลด";
+      const key = (f) => `videos/${path.basename(f)}`;
+      const urls = {};
+      if (store.configured() && store.isRemote(p.src)) {
+        if (update.src) urls.src = await store.putFile(key(file), file);
+        urls.preview = await store.putFile(key(previewFile), previewFile);
+      } else {
+        urls.preview = key(previewFile);
+      }
+
+      const list = await readProjects(); // re-read so edits made meanwhile aren't lost
+      for (const x of list) if (x.src === p.src) Object.assign(x, urls);
+      await writeProjects(list);
+      job.done++;
+      job.progress = job.done / job.total;
+    }
+    job.status = "done";
+    job.progress = 1;
+  } catch (e) {
+    job.status = "error";
+    job.error = e.message;
+  }
+}
+
 /* ---------- API ---------- */
 
 async function api(req, res, url) {
@@ -331,6 +425,16 @@ async function api(req, res, url) {
     if (!store.configured()) return send(res, 200, { ok: false, error: "ยังไม่ได้ตั้งค่า .env.local" });
     try { await store.check(); return send(res, 200, { ok: true }); }
     catch (e) { return send(res, 200, { ok: false, error: e.message }); }
+  }
+
+  // Re-encode heavy clips for streaming and give every clip a light preview.
+  if (route === "POST /api/optimize") {
+    if (!HAS_FFMPEG) return send(res, 400, { error: "ต้องมี ffmpeg" });
+    const id = crypto.randomUUID();
+    const job = { id, status: "processing", progress: 0, done: 0, total: 0, errors: [], saved: 0 };
+    jobs.set(id, job);
+    optimizeAll(job);
+    return send(res, 202, { jobId: id });
   }
 
   // Move every project still stored in videos/ to cloud storage and point it at the cloud URL.

@@ -33,8 +33,10 @@
       poster: p.poster,
     });
     v.muted = true; // attribute alone isn't enough for autoplay in some browsers
-    if (lazy) v.dataset.src = p.src;
-    else v.src = p.src;
+    // Cards / hero play the short light preview; the full clip only loads in the viewer.
+    const src = p.preview || p.src;
+    if (lazy) v.dataset.src = src;
+    else v.src = src;
     if (autoplay) { v.autoplay = true; autoplayObserver.observe(v); }
     return v;
   }
