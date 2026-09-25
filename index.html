@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <script>
+    // Opened as a local file or preview (no CSS/JS/API) → go to the dev server instead.
+    if (!/^https?:$/.test(location.protocol)) location.replace("http://localhost:5173/");
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Portfolio — Visual Video</title>
+  <meta name="description" content="Visual video portfolio — vertical short-form, motion graphics, music visualizers." />
+  <meta name="theme-color" content="#0b0b0c" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0b0c'/%3E%3Crect x='10' y='5' width='12' height='22' rx='3' fill='%23d4ff3a'/%3E%3Cpath d='M14 12.5v7l5.5-3.5z' fill='%230b0b0c'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="#top" class="logo" data-site="name">NAME</a>
+    <nav class="nav">
+      <a href="#work">Work</a>
+      <a href="#about">About</a>
+      <a href="#resume">Resume</a>
+      <a href="#contact">Contact</a>
+    </nav>
+    <span class="status"><i></i> Available</span>
+  </header>
+
+  <main id="top">
+    <!-- HERO: who you are -->
+    <section class="hero" id="about">
+      <figure class="portrait" data-photo></figure>
+      <div class="hero-text">
+        <p class="eyebrow" data-site="role">Visual Video Creator</p>
+        <h1 class="hero-name" data-site="name"></h1>
+        <p class="hero-intro" data-site="intro"></p>
+        <p class="hero-loc">📍 <span data-site="location"></span></p>
+        <div class="hero-cta">
+          <a href="#work" class="btn btn-primary">ดูผลงาน</a>
+          <a href="#contact" class="btn btn-ghost">ติดต่องาน</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHOWCASE: tagline + phones -->
+    <section class="showcase">
+      <h2 class="hero-title" data-site="tagline"></h2>
+      <div class="hero-stack" id="heroStack" aria-hidden="true"></div>
+    </section>
+
+    <!-- REEL STRIP -->
+    <section class="strip" aria-label="Featured reels">
+      <div class="strip-track" id="stripTrack"></div>
+    </section>
+
+    <!-- WORK -->
+    <section class="section" id="work">
+      <div class="section-head">
+        <h2>Selected Work</h2>
+        <div class="orient" id="orient" role="tablist" aria-label="Orientation"></div>
+      </div>
+      <div class="filters" id="filters" role="tablist" aria-label="Category"></div>
+
+      <div class="group" id="groupV">
+        <h3 class="group-title">แนวตั้ง <span>Vertical · 9:16</span></h3>
+        <div class="grid" id="grid"></div>
+      </div>
+      <div class="group" id="groupS">
+        <h3 class="group-title">สี่เหลี่ยมจัตุรัส <span>Square · 1:1</span></h3>
+        <div class="grid grid-s" id="gridS"></div>
+      </div>
+      <div class="group" id="groupH">
+        <h3 class="group-title">แนวนอน <span>Horizontal · 16:9</span></h3>
+        <div class="grid grid-h" id="gridH"></div>
+      </div>
+    </section>
+
+    <!-- RESUME -->
+    <section class="section resume" id="resume">
+      <div class="resume-col" id="expCol">
+        <h2>ประสบการณ์ทำงาน</h2>
+        <ol class="timeline" id="experience"></ol>
+      </div>
+      <div class="resume-col" id="eduCol">
+        <h2>การศึกษา</h2>
+        <ol class="timeline" id="education"></ol>
+      </div>
+    </section>
+
+    <!-- SKILLS -->
+    <section class="section skills" id="skills">
+      <h2>ความสามารถ</h2>
+      <div class="skill-groups" id="skillGroups"></div>
+    </section>
+
+    <!-- CONTACT -->
+    <section class="section contact" id="contact">
+      <a class="contact-mail" id="contactMail" href="#">hello@example.com</a>
+      <ul class="socials" id="socials"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>© <span id="year"></span> <span data-site="name"></span></span>
+    <a href="#top">กลับด้านบน ↑</a>
+  </footer>
+
+  <!-- FULLSCREEN VIEWER (reels-style) -->
+  <div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Video viewer" hidden>
+    <div class="viewer-feed" id="viewerFeed"></div>
+    <div class="viewer-ui">
+      <button class="icon-btn" id="viewerClose" aria-label="ปิด (Esc)">✕</button>
+      <button class="icon-btn" id="viewerMute" aria-label="เปิด/ปิดเสียง (M)">🔇</button>
+      <div class="viewer-nav">
+        <button class="icon-btn" id="viewerPrev" aria-label="ก่อนหน้า (↑)">↑</button>
+        <button class="icon-btn" id="viewerNext" aria-label="ถัดไป (↓)">↓</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/site.js"></script>
+  <script src="assets/js/projects.js"></script>
+  <script src="assets/js/main.js"></script>
+</body>
+</html>

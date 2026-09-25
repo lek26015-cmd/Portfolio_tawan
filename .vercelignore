@@ -1,0 +1,7 @@
+# The live site is static — the admin page and its local server stay on your machine.
+admin.html
+assets/admin/
+server.js
+videos/_incoming/
+.claude/
+README.md

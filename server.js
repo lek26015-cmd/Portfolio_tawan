@@ -1,0 +1,434 @@
+// Local dev server + upload API for the admin page (admin.html).
+// Runs only on this machine (127.0.0.1). The deployed site stays fully static.
+//   npm run dev  →  http://localhost:5173  and  http://localhost:5173/admin.html
+
+const http = require("node:http");
+const fs = require("node:fs");
+const fsp = require("node:fs/promises");
+const path = require("node:path");
+const vm = require("node:vm");
+const crypto = require("node:crypto");
+const { spawn, spawnSync } = require("node:child_process");
+
+const ROOT = __dirname;
+const PORT = Number(process.env.PORT) || 5173;
+const VIDEOS = path.join(ROOT, "videos");
+const INCOMING = path.join(VIDEOS, "_incoming");
+const PROJECTS_FILE = path.join(ROOT, "assets/js/projects.js");
+const SITE_FILE = path.join(ROOT, "assets/js/site.js");
+const IMG_DIR = path.join(ROOT, "assets/img");
+// Find ffmpeg even when the shell's PATH doesn't include where it was installed.
+const FFMPEG = [
+  process.env.FFMPEG, "ffmpeg",
+  path.join(require("node:os").homedir(), ".local/bin/ffmpeg"),
+  "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg",
+].find((bin) => bin && spawnSync(bin, ["-version"]).status === 0);
+const HAS_FFMPEG = Boolean(FFMPEG);
+
+const MIME = {
+  ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon",
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+  ".woff2": "font/woff2",
+};
+
+/* ---------- helpers ---------- */
+
+function send(res, status, body, type = "application/json; charset=utf-8") {
+  res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" });
+  res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+async function readJson(req, limit = 5e6) {
+  let size = 0;
+  const chunks = [];
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw Object.assign(new Error("Body too large"), { status: 413 });
+    chunks.push(c);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
+}
+
+// Resolve a site-relative path like "videos/x.mp4" and refuse anything outside `base`.
+function safeJoin(base, rel) {
+  const p = path.resolve(ROOT, String(rel || "").replace(/^\/+/, ""));
+  return p === base || p.startsWith(base + path.sep) ? p : null;
+}
+
+function slugify(name) {
+  const s = name.normalize("NFKD").toLowerCase()
+    .replace(/[^a-z0-9ก-๙]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return s || "clip";
+}
+
+function uniqueBase(slug) {
+  let base = slug;
+  for (let n = 2; fs.existsSync(path.join(VIDEOS, base + ".mp4")); n++) base = `${slug}-${n}`;
+  return base;
+}
+
+function run(cmd, args, onStderr) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args);
+    let err = "";
+    p.stderr.on("data", (d) => { err += d; onStderr?.(String(d)); });
+    p.on("error", reject);
+    p.on("close", (code) => (code === 0 ? resolve(err) : reject(new Error(err.split("\n").slice(-6).join("\n")))));
+  });
+}
+
+// No ffprobe needed: parse `ffmpeg -i` output.
+async function probe(file) {
+  const out = await new Promise((resolve) => {
+    const p = spawn(FFMPEG, ["-hide_banner", "-i", file]);
+    let s = "";
+    p.stderr.on("data", (d) => (s += d));
+    p.on("close", () => resolve(s));
+    p.on("error", () => resolve(""));
+  });
+  const dur = out.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  const size = out.match(/Stream #[^\n]*Video:[^\n]*?\s(\d{2,5})x(\d{2,5})/);
+  const rot = out.match(/rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+)/);
+  let [w, h] = size ? [Number(size[1]), Number(size[2])] : [0, 0];
+  const deg = rot ? Math.abs(Number(rot[1] ?? rot[2])) % 180 : 0;
+  if (deg === 90) [w, h] = [h, w];
+  return {
+    width: w, height: h,
+    duration: dur ? Number(dur[1]) * 3600 + Number(dur[2]) * 60 + Number(dur[3]) : 0,
+    hasVideo: Boolean(size),
+  };
+}
+
+function aspectOf(w, h) {
+  if (!w || !h) return "9:16";
+  const r = w / h;
+  const options = [["9:16", 9 / 16], ["4:5", 4 / 5], ["1:1", 1], ["16:9", 16 / 9]];
+  return options.reduce((best, o) => (Math.abs(Math.log(r / o[1])) < Math.abs(Math.log(r / best[1])) ? o : best))[0];
+}
+
+/* ---------- projects.js read / write ---------- */
+
+async function readProjects() {
+  const code = await fsp.readFile(PROJECTS_FILE, "utf8");
+  const sandbox = { window: {} };
+  vm.runInNewContext(code, sandbox, { timeout: 1000 });
+  return Array.isArray(sandbox.window.PROJECTS) ? sandbox.window.PROJECTS : [];
+}
+
+const FIELD_ORDER = ["title", "client", "year", "category", "role", "tools", "src", "poster", "aspect", "featured", "link", "description"];
+
+async function writeProjects(list) {
+  const clean = list.map((p) => {
+    const o = {};
+    for (const k of FIELD_ORDER) {
+      const v = p[k];
+      if (v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && !v.length)) continue;
+      o[k] = k === "year" ? Number(v) || v : v;
+    }
+    return o;
+  });
+  const body =
+    "/* ผลงานทั้งหมด — จัดการผ่านหน้า admin.html (รัน npm run dev) หรือแก้ไฟล์นี้ตรงๆ ก็ได้\n" +
+    "   ลำดับในไฟล์ = ลำดับบนเว็บ */\n" +
+    `window.PROJECTS = ${JSON.stringify(clean, null, 2)};\n`;
+  const tmp = PROJECTS_FILE + ".tmp";
+  await fsp.writeFile(tmp, body);
+  await fsp.rename(tmp, PROJECTS_FILE); // atomic, so the site never reads a half-written file
+}
+
+/* ---------- site.js (profile) read / write ---------- */
+
+async function readSite() {
+  const sandbox = { window: {} };
+  vm.runInNewContext(await fsp.readFile(SITE_FILE, "utf8"), sandbox, { timeout: 1000 });
+  return sandbox.window.SITE || {};
+}
+
+async function writeSite(site) {
+  const str = (v) => (typeof v === "string" ? v.trim() : "");
+  const rows = (list, keys) => (Array.isArray(list) ? list : [])
+    .map((r) => Object.fromEntries(keys.map((k) => [k, str(r?.[k])])))
+    .filter((r) => keys.some((k) => r[k]));
+  const clean = {
+    name: str(site.name), role: str(site.role), photo: str(site.photo),
+    tagline: str(site.tagline), intro: str(site.intro),
+    location: str(site.location), email: str(site.email),
+    socials: rows(site.socials, ["label", "url"]),
+    experience: rows(site.experience, ["period", "role", "company", "detail"]),
+    education: rows(site.education, ["period", "degree", "school", "detail"]),
+    skills: (Array.isArray(site.skills) ? site.skills : [])
+      .map((g) => ({ group: str(g?.group), items: (g?.items || []).map(str).filter(Boolean) }))
+      .filter((g) => g.group || g.items.length),
+  };
+  const body =
+    "/* ข้อมูลโปรไฟล์ — แก้ผ่านหน้า admin.html แท็บ \"โปรไฟล์\" (รัน npm run dev) หรือแก้ไฟล์นี้ตรงๆ ก็ได้ */\n" +
+    `window.SITE = ${JSON.stringify(clean, null, 2)};\n`;
+  await fsp.writeFile(SITE_FILE + ".tmp", body);
+  await fsp.rename(SITE_FILE + ".tmp", SITE_FILE);
+}
+
+/* ---------- upload jobs ---------- */
+
+const jobs = new Map();
+
+// Output frame sizes — every converted clip is exactly one of these.
+const FRAME = { vertical: [1080, 1920], square: [1080, 1080], landscape: [1920, 1080] };
+
+async function processUpload(job, tmpFile, originalName, compress, fit) {
+  try {
+    const info = await probe(tmpFile);
+    if (!info.hasVideo) throw new Error("ไฟล์นี้ไม่ใช่วิดีโอ หรือ ffmpeg อ่านไม่ได้");
+    const base = uniqueBase(slugify(path.parse(originalName).name));
+    const outVideo = path.join(VIDEOS, base + ".mp4");
+    const outPoster = path.join(VIDEOS, base + ".jpg");
+    // Pick the output frame by shape: close to square (≈4:5 … 5:4 is too far) → 1:1.
+    const ratio = info.width / info.height;
+    const shape = ratio > 1.2 ? "landscape" : ratio >= 0.9 ? "square" : "vertical";
+    const [W, H] = FRAME[shape];
+    let outW = info.width, outH = info.height;
+
+    job.status = "processing";
+    if (compress) {
+      // Exactly 1080x1920 or 1920x1080. A clip with a different shape is either
+      // letterboxed ("pad", nothing cut) or scaled up and centre-cropped ("crop").
+      const frame = fit === "crop"
+        ? `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`
+        : `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:black`;
+      const args = [
+        "-hide_banner", "-y", "-i", tmpFile,
+        "-vf", `${frame},setsar=1,format=yuv420p`,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart", "-progress", "pipe:2", "-nostats",
+        outVideo,
+      ];
+      await run(FFMPEG, args, (chunk) => {
+        const m = chunk.match(/out_time_us=(\d+)/g);
+        if (m && info.duration) {
+          const us = Number(m[m.length - 1].split("=")[1]);
+          job.progress = Math.min(0.99, us / 1e6 / info.duration);
+        }
+      });
+      await fsp.unlink(tmpFile).catch(() => {});
+      [outW, outH] = [W, H];
+    } else if (/\.mp4$/i.test(tmpFile)) {
+      await fsp.rename(tmpFile, outVideo);
+    } else {
+      // .mov/.webm etc. without re-encoding: just rewrap into an MP4 container.
+      await run(FFMPEG, ["-hide_banner", "-y", "-i", tmpFile, "-c", "copy", "-movflags", "+faststart", outVideo]);
+      await fsp.unlink(tmpFile).catch(() => {});
+    }
+
+    const at = Math.min(1, info.duration / 3 || 0).toFixed(2);
+    await run(FFMPEG, [
+      "-hide_banner", "-y", "-ss", at, "-i", outVideo, "-frames:v", "1",
+      "-vf", shape === "vertical" ? "scale=-2:1280" : shape === "square" ? "scale=1080:1080" : "scale=1280:-2", "-q:v", "3", outPoster,
+    ]).catch(() => {});
+
+    const stat = await fsp.stat(outVideo);
+    job.status = "done";
+    job.progress = 1;
+    job.result = {
+      src: `videos/${base}.mp4`,
+      poster: fs.existsSync(outPoster) ? `videos/${base}.jpg` : undefined,
+      aspect: aspectOf(outW, outH),
+      width: outW, height: outH,
+      source: { width: info.width, height: info.height },
+      // Only when conversion was skipped and the file isn't one of the standard frames.
+      warning: !compress && !Object.values(FRAME).some(([w, h]) => w === outW && h === outH)
+        ? `ไฟล์เป็น ${outW}×${outH} ไม่ใช่ 1080×1920 / 1080×1080 / 1920×1080`
+        : undefined,
+      duration: Math.round(info.duration * 10) / 10,
+      bytes: stat.size,
+      title: path.parse(originalName).name.replace(/[-_]+/g, " ").trim(),
+    };
+  } catch (e) {
+    job.status = "error";
+    job.error = e.message;
+    await fsp.unlink(tmpFile).catch(() => {});
+  }
+}
+
+/* ---------- API ---------- */
+
+async function api(req, res, url) {
+  const route = `${req.method} ${url.pathname}`;
+
+  if (route === "GET /api/status") return send(res, 200, { ffmpeg: HAS_FFMPEG });
+
+  if (route === "GET /api/projects") return send(res, 200, await readProjects());
+
+  if (route === "GET /api/site") return send(res, 200, await readSite());
+
+  if (route === "PUT /api/site") {
+    const site = await readJson(req);
+    if (!site || typeof site !== "object" || Array.isArray(site)) return send(res, 400, { error: "Expected an object" });
+    await writeSite(site);
+    return send(res, 200, { ok: true });
+  }
+
+  // Profile photo: any image ffmpeg can read → square-ish JPEG, long side ≤ 1200px.
+  if (route === "PUT /api/photo") {
+    await fsp.mkdir(IMG_DIR, { recursive: true });
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > 30e6) return send(res, 413, { error: "รูปใหญ่เกิน 30MB" });
+      chunks.push(c);
+    }
+    const out = path.join(IMG_DIR, "profile.jpg");
+    if (HAS_FFMPEG) {
+      const tmp = path.join(IMG_DIR, `_upload-${crypto.randomUUID()}`);
+      await fsp.writeFile(tmp, Buffer.concat(chunks));
+      try {
+        await run(FFMPEG, ["-hide_banner", "-y", "-i", tmp, "-frames:v", "1",
+          "-vf", "scale='min(1200,iw)':'min(1200,ih)':force_original_aspect_ratio=decrease", "-q:v", "3", out]);
+      } catch {
+        return send(res, 400, { error: "อ่านไฟล์รูปไม่ได้ — ใช้ .jpg .png หรือ .webp" });
+      } finally {
+        await fsp.unlink(tmp).catch(() => {});
+      }
+    } else {
+      await fsp.writeFile(out, Buffer.concat(chunks));
+    }
+    return send(res, 200, { photo: "assets/img/profile.jpg" });
+  }
+
+  if (route === "PUT /api/projects") {
+    const list = await readJson(req);
+    if (!Array.isArray(list)) return send(res, 400, { error: "Expected an array" });
+    await writeProjects(list);
+    return send(res, 200, { ok: true, count: list.length });
+  }
+
+  // Raw file body (no multipart parsing needed). ?name=original.mov&compress=1
+  if (route === "POST /api/upload") {
+    const name = url.searchParams.get("name") || "clip.mp4";
+    const compress = url.searchParams.get("compress") !== "0";
+    const fit = url.searchParams.get("fit") === "crop" ? "crop" : "pad";
+    if (!HAS_FFMPEG && !/\.mp4$/i.test(name)) {
+      return send(res, 400, { error: "ไม่พบ ffmpeg ในเครื่อง — อัปโหลดได้เฉพาะไฟล์ .mp4" });
+    }
+    await fsp.mkdir(INCOMING, { recursive: true });
+    const tmp = path.join(INCOMING, crypto.randomUUID() + path.extname(name));
+    await new Promise((resolve, reject) => {
+      const ws = fs.createWriteStream(tmp);
+      req.pipe(ws);
+      ws.on("finish", resolve);
+      ws.on("error", reject);
+      req.on("error", reject);
+    });
+    const id = crypto.randomUUID();
+    const job = { id, status: "queued", progress: 0 };
+    jobs.set(id, job);
+    if (HAS_FFMPEG) processUpload(job, tmp, name, compress, fit);
+    else processUploadNoFfmpeg(job, tmp, name);
+    return send(res, 202, { jobId: id });
+  }
+
+  const jobMatch = url.pathname.match(/^\/api\/jobs\/([\w-]+)$/);
+  if (req.method === "GET" && jobMatch) {
+    const job = jobs.get(jobMatch[1]);
+    return job ? send(res, 200, job) : send(res, 404, { error: "Job not found" });
+  }
+
+  // Replace a clip's poster with a JPEG captured in the browser. ?for=videos/x.mp4
+  if (route === "PUT /api/poster") {
+    const video = safeJoin(VIDEOS, url.searchParams.get("for"));
+    if (!video) return send(res, 400, { error: "Bad path" });
+    const out = video.replace(/\.[^.]+$/, ".jpg");
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    await fsp.writeFile(out, Buffer.concat(chunks));
+    return send(res, 200, { poster: path.relative(ROOT, out).split(path.sep).join("/") });
+  }
+
+  // Delete media files belonging to a removed project.
+  if (route === "POST /api/delete-media") {
+    const { files = [] } = await readJson(req);
+    const removed = [];
+    for (const f of files) {
+      const p = safeJoin(VIDEOS, f);
+      if (p && fs.existsSync(p)) { await fsp.unlink(p); removed.push(f); }
+    }
+    return send(res, 200, { removed });
+  }
+
+  return send(res, 404, { error: "Unknown API route" });
+}
+
+async function processUploadNoFfmpeg(job, tmp, name) {
+  try {
+    const base = uniqueBase(slugify(path.parse(name).name));
+    await fsp.rename(tmp, path.join(VIDEOS, base + ".mp4"));
+    Object.assign(job, { status: "done", progress: 1, result: { src: `videos/${base}.mp4`, aspect: "9:16", title: path.parse(name).name } });
+  } catch (e) {
+    Object.assign(job, { status: "error", error: e.message });
+  }
+}
+
+/* ---------- static files (with Range support so video seeking works in Safari) ---------- */
+
+async function serveStatic(req, res, url) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel.endsWith("/")) rel += "index.html";
+  const file = safeJoin(ROOT, rel);
+  if (!file || rel.includes("/.") || rel.startsWith("/server.js")) return send(res, 404, "Not found", "text/plain");
+
+  let stat;
+  try { stat = await fsp.stat(file); } catch { return send(res, 404, "Not found", "text/plain"); }
+  if (stat.isDirectory()) return send(res, 404, "Not found", "text/plain");
+
+  const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
+  const headers = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "no-cache" };
+  const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+
+  if (range) {
+    let start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : stat.size - 1;
+    if (start >= stat.size || start < 0) {
+      res.writeHead(416, { "Content-Range": `bytes */${stat.size}` });
+      return res.end();
+    }
+    end = Math.min(end, stat.size - 1);
+    res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${stat.size}`, "Content-Length": end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+
+  res.writeHead(200, { ...headers, "Content-Length": stat.size });
+  if (req.method === "HEAD") return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+
+async function handler(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+    return await serveStatic(req, res, url);
+  } catch (e) {
+    console.error(e);
+    send(res, e.status || 500, { error: e.message });
+  }
+}
+
+// Keep idle connections open longer than clients do, so an upload never lands on a
+// socket the server has just closed (ECONNRESET). No request timeout for big uploads.
+function makeServer() {
+  const s = http.createServer(handler);
+  s.keepAliveTimeout = 65_000;
+  s.headersTimeout = 66_000;
+  s.requestTimeout = 0;
+  return s;
+}
+
+// Loopback only (IPv4 + IPv6) — not reachable from other devices on the network.
+makeServer().listen(PORT, "::1").on("error", () => {});
+makeServer().listen(PORT, "127.0.0.1", () => {
+  console.log(`\n  เว็บ:            http://localhost:${PORT}`);
+  console.log(`  หน้าจัดการผลงาน: http://localhost:${PORT}/admin.html`);
+  console.log(`  ffmpeg:         ${HAS_FFMPEG ? `พร้อม (${FFMPEG})` : "ไม่พบ — อัปโหลดได้เฉพาะ .mp4"}\n`);
+});

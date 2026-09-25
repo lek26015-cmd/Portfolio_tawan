@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <script>
+    // Opened as a local file or preview (no CSS/JS/API) → go to the dev server instead.
+    if (!/^https?:$/.test(location.protocol)) location.replace("http://localhost:5173/admin.html");
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>จัดการเว็บ</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0b0c'/%3E%3Crect x='10' y='5' width='12' height='22' rx='3' fill='%23d4ff3a'/%3E%3Cpath d='M14 12.5v7l5.5-3.5z' fill='%230b0b0c'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/admin/admin.css" />
+</head>
+<body>
+  <header class="bar">
+    <h1>จัดการเว็บ</h1>
+    <nav class="tabs" role="tablist">
+      <a href="#work" role="tab" data-tab="work">ผลงาน</a>
+      <a href="#profile" role="tab" data-tab="profile">โปรไฟล์</a>
+    </nav>
+    <span class="save-state" id="saveState" data-state="idle">พร้อม</span>
+    <a class="btn btn-ghost" href="index.html" target="_blank" rel="noopener">ดูเว็บ ↗</a>
+  </header>
+
+  <div class="offline" id="offline" hidden>
+    <strong>หน้านี้ใช้ได้เฉพาะตอนรันบนเครื่อง</strong>
+    <p>เปิด Terminal ในโฟลเดอร์โปรเจกต์แล้วพิมพ์ <code>npm run dev</code> จากนั้นเข้า <code>http://localhost:5173/admin.html</code></p>
+  </div>
+
+  <main class="wrap" id="app" data-panel="work" hidden>
+    <!-- UPLOAD -->
+    <section>
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" accept="video/*" multiple hidden />
+        <span class="drop-icon">＋</span>
+        <span class="drop-title">ลากไฟล์วิดีโอมาวางที่นี่</span>
+        <span class="drop-sub">หรือคลิกเพื่อเลือกไฟล์ — .mp4 .mov .webm เลือกได้หลายไฟล์</span>
+      </label>
+      <div class="options" id="options">
+        <label class="check">
+          <input type="checkbox" id="compress" checked />
+          <span>แปลงขนาดอัตโนมัติ <em>— แนวตั้ง 1080×1920 · 1:1 1080×1080 · แนวนอน 1920×1080 (H.264, โหลดเร็ว)</em></span>
+        </label>
+        <fieldset class="fit" id="fitGroup">
+          <legend>ถ้าสัดส่วนคลิปไม่ตรง 9:16 / 1:1 / 16:9</legend>
+          <label class="radio"><input type="radio" name="fit" value="pad" checked /> <span>เติมขอบดำ <em>(ไม่ตัดภาพ)</em></span></label>
+          <label class="radio"><input type="radio" name="fit" value="crop" /> <span>ครอปให้เต็มเฟรม <em>(ตัดขอบที่เกิน)</em></span></label>
+        </fieldset>
+      </div>
+      <p class="warn" id="noFfmpeg" hidden>ไม่พบ ffmpeg ในเครื่อง — อัปโหลดได้เฉพาะไฟล์ .mp4 และจะไม่ย่อไฟล์ให้</p>
+      <ul class="queue" id="queue"></ul>
+    </section>
+
+    <!-- LIST -->
+    <section>
+      <div class="list-head">
+        <h2>ผลงานทั้งหมด <span id="count"></span></h2>
+        <p class="hint">ลำดับในรายการ = ลำดับบนเว็บ · ติ๊ก ★ เพื่อขึ้นหน้าแรก (เฉพาะงานแนวตั้ง)</p>
+      </div>
+      <ul class="list" id="list"></ul>
+    </section>
+  </main>
+
+  <!-- PROFILE -->
+  <main class="wrap profile" id="profile" data-panel="profile" hidden>
+    <section class="card">
+      <h2>รูปของคุณ</h2>
+      <div class="photo-row">
+        <label class="photo-drop" id="photoDrop" title="คลิกหรือลากรูปมาวาง">
+          <input type="file" id="photoInput" accept="image/*" hidden />
+          <span class="photo-preview" id="photoPreview"></span>
+        </label>
+        <div class="photo-help">
+          <p>คลิกที่กรอบ หรือลากรูปมาวาง — .jpg .png .webp</p>
+          <p class="hint">แนะนำรูปแนวตั้ง 4:5 หน้าชัด แสงดี · ระบบย่อให้เหลือไม่เกิน 1200px</p>
+          <button class="btn btn-ghost btn-sm" id="photoRemove" type="button" hidden>ลบรูป</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>ข้อมูลหลัก</h2>
+      <div class="fields" id="basicFields">
+        <div class="row">
+          <label>ชื่อที่แสดง<input data-key="name" /></label>
+          <label>ตำแหน่ง / อาชีพ<input data-key="role" placeholder="เช่น Visual Video Creator" /></label>
+        </div>
+        <label>ข้อความหัวเว็บ (ตัวใหญ่หน้าแรก)<input data-key="tagline" /></label>
+        <label>แนะนำตัว<textarea data-key="intro" rows="4"></textarea></label>
+        <div class="row">
+          <label>ที่อยู่ / เมือง<input data-key="location" placeholder="Bangkok, Thailand" /></label>
+          <label>อีเมลติดต่องาน<input data-key="email" type="email" /></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>ประสบการณ์ทำงาน</h2>
+      <p class="hint">เรียงจากล่าสุดไปเก่าสุด</p>
+      <div class="repeater" data-list="experience"></div>
+    </section>
+
+    <section class="card">
+      <h2>การศึกษา</h2>
+      <div class="repeater" data-list="education"></div>
+    </section>
+
+    <section class="card">
+      <h2>ความสามารถ</h2>
+      <p class="hint">แบ่งเป็นกลุ่ม เช่น Software / ความสามารถ / ภาษา — ใส่รายการคั่นด้วย ,</p>
+      <div class="repeater" data-list="skills"></div>
+    </section>
+
+    <section class="card">
+      <h2>โซเชียล</h2>
+      <div class="repeater" data-list="socials"></div>
+    </section>
+  </main>
+
+  <!-- EDITOR DRAWER -->
+  <aside class="drawer" id="drawer" aria-label="แก้ไขผลงาน" hidden>
+    <div class="drawer-head">
+      <h2>แก้ไขผลงาน</h2>
+      <button class="icon" id="drawerClose" aria-label="ปิด">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="preview" id="preview">
+        <video id="previewVideo" controls playsinline muted preload="metadata"></video>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="grabPoster" type="button">📸 ใช้เฟรมนี้เป็นภาพปก</button>
+      <p class="hint">กด pause ที่ช็อตที่ชอบ แล้วกดปุ่มด้านบน</p>
+
+      <form id="form" autocomplete="off">
+        <label>ชื่องาน *<input name="title" required /></label>
+        <div class="row">
+          <label>ลูกค้า<input name="client" /></label>
+          <label>ปี<input name="year" type="number" min="1990" max="2100" /></label>
+        </div>
+        <div class="row">
+          <label>หมวด<select id="catSelect"></select></label>
+          <label>สัดส่วน
+            <select name="aspect">
+              <option value="9:16">9:16 แนวตั้ง</option>
+              <option value="4:5">4:5</option>
+              <option value="1:1">1:1 สี่เหลี่ยมจัตุรัส</option>
+              <option value="16:9">16:9 แนวนอน</option>
+            </select>
+          </label>
+        </div>
+        <label id="catNewWrap" hidden>ชื่อหมวดใหม่<input id="catNew" placeholder="เช่น Motion Graphics" /></label>
+        <label>หน้าที่ของคุณ<input name="role" placeholder="เช่น Direction, Motion, Edit" /></label>
+        <label>โปรแกรมที่ใช้ <em>(คั่นด้วย ,)</em><input name="tools" placeholder="After Effects, Blender" /></label>
+        <label>รายละเอียด<textarea name="description" rows="3"></textarea></label>
+        <label>ลิงก์โพสต์ต้นฉบับ<input name="link" type="url" placeholder="https://www.instagram.com/reel/..." /></label>
+        <label class="check"><input type="checkbox" name="featured" /> <span>★ ขึ้นหน้าแรก</span></label>
+        <p class="file-info" id="fileInfo"></p>
+      </form>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <!-- DELETE CONFIRM -->
+  <dialog id="confirmDelete">
+    <form method="dialog">
+      <h3>ลบ “<span id="delTitle"></span>”?</h3>
+      <p>งานนี้จะหายไปจากเว็บ</p>
+      <label class="check"><input type="checkbox" id="delFiles" checked /> <span>ลบไฟล์วิดีโอและภาพปกออกจากเครื่องด้วย</span></label>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel">ยกเลิก</button>
+        <button class="btn btn-danger" value="ok">ลบ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="assets/admin/admin.js"></script>
+  <script src="assets/admin/profile.js"></script>
+</body>
+</html>

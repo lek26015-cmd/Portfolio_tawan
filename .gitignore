@@ -1,0 +1,9 @@
+# local only
+.DS_Store
+node_modules/
+.claude/
+videos/_incoming/
+*.tmp
+
+# demo clips no longer used by projects.js
+videos/demo-*
