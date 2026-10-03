@@ -3,30 +3,30 @@ window.SITE = {
   "name": "TAWAN UYE-LAR",
   "role": "Video Editor",
   "photo": "assets/img/profile.jpg",
-  "tagline": "วิดีโอแนวตั้งที่หยุดนิ้วโป้งได้ภายใน 1 วินาที",
+  "tagline": "Video AI EDITOR",
   "intro": "ผมทำวิชวลวิดีโอสำหรับ Reels, TikTok และ Shorts — ตั้งแต่ motion graphic, product visual ไปจนถึง music visualizer เน้นจังหวะ สี และช็อตที่คนอยากดูซ้ำ",
   "location": "Khon Kaen, Thailand",
   "email": "Tawan.l@windowslive.com",
   "socials": [],
   "experience": [
     {
-      "period": "2024 — ปัจจุบัน",
-      "role": "Motion Designer (ตัวอย่าง)",
-      "company": "ชื่อบริษัท",
-      "detail": "ทำคอนเทนต์แนวตั้งให้แบรนด์ ดูแลตั้งแต่ไอเดีย ถ่ายทำ ไปจนถึงตัดต่อและ motion"
+      "period": "2026 — ปัจจุบัน",
+      "role": "Video Editor",
+      "company": "LikeMe",
+      "detail": "ทำคอนเทนต์แนวตั้งให้แบรนด์ ตัดต่อและ motion"
     },
     {
-      "period": "2022 — 2024",
-      "role": "Video Editor (ตัวอย่าง)",
-      "company": "ชื่อบริษัท",
-      "detail": "ตัดต่อวิดีโอโฆษณาและคลิปโซเชียล เดือนละ 30+ ชิ้น"
+      "period": "2024 - 2026",
+      "role": "Video Editor",
+      "company": "อีซูซุตะวันออกชลรี",
+      "detail": "ตัดต่อวิดีโอและคลิปโซเชียลสำหรับโปรโมทแบรนด์ ISUZU"
     }
   ],
   "education": [
     {
       "period": "2018 — 2022",
-      "degree": "ปริญญาตรี สาขา (ตัวอย่าง)",
-      "school": "ชื่อมหาวิทยาลัย",
+      "degree": "มัธยมศึกษาปีที่ 6",
+      "school": "โรงเรียนน้ำพองศึกษา",
       "detail": ""
     }
   ],
@@ -35,28 +35,14 @@ window.SITE = {
       "group": "Software",
       "items": [
         "After Effects",
-        "Premiere Pro",
-        "DaVinci Resolve",
-        "Cinema 4D",
-        "Blender",
-        "TouchDesigner"
+        "Premiere Pro"
       ]
     },
     {
       "group": "ทักษะ",
       "items": [
         "Motion Design",
-        "Video Editing",
-        "Color Grading",
-        "Storyboard",
-        "Sound Design"
-      ]
-    },
-    {
-      "group": "ภาษา",
-      "items": [
-        "ไทย",
-        "English"
+        "Video Editing"
       ]
     }
   ]
