@@ -446,10 +446,10 @@ async function build() {
       background: #0b0b0c;
       color: #f2efe9;
       border-radius: 10px;
-      padding: 10px 12px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      padding: 11px 14px;
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
     }
     .stat-num {
       font-family: "Bricolage Grotesque", sans-serif;
@@ -691,14 +691,8 @@ async function build() {
       </div>
       <aside class="r-side">
         <div class="highlight-strip">
-          <div>
-            <div class="stat-num">5+ ปี</div>
-            <div class="stat-lbl">ประสบการณ์ผลิตสื่อและตัดต่อ</div>
-          </div>
-          <div>
-            <div class="stat-num">${projects.length} คลิป</div>
-            <div class="stat-lbl">ผลงานคัดสรรพร้อม QR ดูวิดีโอ</div>
-          </div>
+          <div class="stat-num">5+ ปี</div>
+          <div class="stat-lbl" style="font-size:8.6pt;">ประสบการณ์ผลิตสื่อและตัดต่อ</div>
         </div>
 
         <div>
