@@ -555,10 +555,11 @@
     }
   });
 
-  // Deep link: index.html#v/<project-id> opens that video directly.
+  // Deep link: index.html#v/<project-id-or-1-based-index> opens that video directly.
   const m = location.hash.match(/^#v\/(.+)$/);
   if (m) {
-    const idx = PROJECTS.findIndex((p) => p.id === decodeURIComponent(m[1]));
-    if (idx >= 0) openViewer(PROJECTS, idx);
+    const key = decodeURIComponent(m[1]);
+    const idx = /^\d+$/.test(key) ? Number(key) - 1 : PROJECTS.findIndex((p) => p.id === key);
+    if (idx >= 0 && idx < PROJECTS.length) openViewer(PROJECTS, idx);
   }
 })();

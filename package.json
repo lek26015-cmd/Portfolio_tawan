@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Visual video portfolio (static site). npm run dev = local preview + admin.",
   "scripts": {
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "build:pdf": "node scripts/build-pdf.mjs"
   }
 }
