@@ -20,7 +20,7 @@ const SITE_FILE = path.join(ROOT, "assets/js/site.js");
 const PROJECTS_FILE = path.join(ROOT, "assets/js/projects.js");
 const PROFILE_IMG = path.join(ROOT, "assets/img/profile.jpg");
 const OUT_PDF = path.join(ROOT, "assets/TAWAN-UYE-LAR-Resume-Portfolio.pdf");
-const SITE_URL = (process.env.SITE_URL || "https://portfolio-tawan-jade.vercel.app").replace(/\/+$/, "");
+const SITE_URL = (process.env.SITE_URL || "https://lek26015-cmd.github.io/Portfolio_tawan").replace(/\/+$/, "");
 const TMP_HTML = "/tmp/tawan-video-portfolio-pdf.html";
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
